@@ -4,4 +4,53 @@ $('#photoGenerate')?.addEventListener('click',()=>{if(!$('#photoFile').files.len
 $('#sendRequest')?.addEventListener('click',async()=>{const title=$('#requestName').value.trim(),description=$('#requestDesc').value.trim();if(!title||!description)return notify('Lengkapi nama dan deskripsi.');const b=$('#sendRequest');b.disabled=true;try{const d=await post('/api/requests',{title,description});notify(d.message);$('#requestName').value='';$('#requestDesc').value=''}catch(e){notify(e.message)}finally{b.disabled=false}});
 async function loadAnnouncements(){const box=$('#announcementList');if(!box)return;try{const r=await fetch('/api/announcements'),d=await r.json();if(!r.ok||!d.status)throw Error(d.message||'Gagal memuat');box.replaceChildren();if(!d.announcements.length){box.textContent='Belum ada pengumuman.';return}d.announcements.forEach(x=>{const card=document.createElement('article');card.className='notice-card';const b=document.createElement('b');b.textContent=x.title;const sm=document.createElement('small');sm.textContent=new Date(x.created_at).toLocaleString('id-ID');const p=document.createElement('p');p.textContent=x.body;card.append(b,sm,p);box.append(card)})}catch(e){box.textContent=e.message}}loadAnnouncements();
 $('#ownerLoginBtn')?.addEventListener('click',async()=>{const b=$('#ownerLoginBtn'),s=$('#ownerLoginStatus');b.disabled=true;s.className='api-status';s.textContent='Memeriksa password...';try{await post('/api/owner/auth',{password:$('#ownerPassword').value});$('#ownerPassword').value='';s.classList.add('success');s.textContent='Login berhasil';$('#ownerLoginBox').classList.add('hidden');$('#ownerContent').classList.remove('hidden');await loadOwner()}catch(e){s.classList.add('error');s.textContent=e.message}finally{b.disabled=false}});$('#ownerLogoutBtn')?.addEventListener('click',async()=>{await fetch('/api/owner/auth',{method:'DELETE',credentials:'same-origin'});$('#ownerContent').classList.add('hidden');$('#ownerLoginBox').classList.remove('hidden');notify('Logout Owner berhasil')});$('#ownerRefresh')?.addEventListener('click',()=>loadOwner().catch(e=>notify(e.message)));$('#publishAnnouncement')?.addEventListener('click',async()=>{const b=$('#publishAnnouncement'),s=$('#ownerAnnouncementStatus');b.disabled=true;s.className='api-status';try{const d=await post('/api/owner/announcement',{title:$('#announcementTitle').value,body:$('#announcementBody').value});s.classList.add('success');s.textContent=d.message;$('#announcementTitle').value='';$('#announcementBody').value='';await loadAnnouncements();await loadOwner()}catch(e){s.classList.add('error');s.textContent=e.message}finally{b.disabled=false}});
-$('#bannerFile')?.addEventListener('change',e=>{const f=e.target.files[0];if(!f)return;if(f.size>3*1024*1024)return notify('Maksimal 3MB');const r=new FileReader();r.onload=()=>{bannerData=r.result;$('#bannerPreview').style.backgroundImage=`url(${bannerData})`};r.readAsDataURL(f)});function applyBanner(v){if($('#heroBanner'))$('#heroBanner').style.backgroundImage=v?`url(${v})`:''}$('#saveBanner')?.addEventListener('click',()=>{if(!bannerData)return notify('Pilih banner.');try{localStorage.setItem('zyanamprem_banner',bannerData);applyBanner(bannerData);notify('Banner tersimpan di browser ini saja')}catch{notify('File terlalu besar')}});$('#resetBanner')?.addEventListener('click',()=>{localStorage.removeItem('zyanamprem_banner');applyBanner('');bannerData='';notify('Banner lokal direset')});try{const v=localStorage.getItem('zyanamprem_banner');if(v)applyBanner(v)}catch{}
+
+// Public global chat: no user account required. Messages are stored server-side in Supabase.
+function safeText(value){return String(value??'')}
+function renderChat(messages){
+  const box=$('#globalChatMessages'); if(!box)return;
+  box.replaceChildren();
+  if(!messages?.length){box.textContent='Belum ada pesan. Jadilah yang pertama menyapa!';return;}
+  messages.forEach(item=>{
+    const card=document.createElement('article');card.className='chat-message';
+    const head=document.createElement('div');head.className='chat-message-head';
+    const name=document.createElement('b');name.textContent=safeText(item.display_name||'Guest');
+    const time=document.createElement('small');time.textContent=new Date(item.created_at).toLocaleString('id-ID');
+    const body=document.createElement('p');body.textContent=safeText(item.message);
+    head.append(name,time);card.append(head,body);box.append(card);
+  });
+  box.scrollTop=box.scrollHeight;
+}
+async function loadGlobalChat(){
+  const box=$('#globalChatMessages');if(!box)return;
+  try{const r=await fetch('/api/chat/messages',{cache:'no-store'});const d=await r.json();if(!r.ok||!d.status)throw Error(d.message||'Gagal memuat chat.');renderChat(d.messages)}
+  catch(e){box.textContent=e.message}
+}
+$('#sendGlobalChat')?.addEventListener('click',async()=>{
+  const name=$('#chatNickname').value.trim(),message=$('#globalChatInput').value.trim(),button=$('#sendGlobalChat'),status=$('#globalChatStatus');
+  if(name.length<2||name.length>24){status.textContent='Nama samaran harus 2–24 karakter.';return}
+  if(!message){status.textContent='Pesan tidak boleh kosong.';return}
+  button.disabled=true;status.textContent='Mengirim pesan...';
+  try{const d=await post('/api/chat/messages',{display_name:name,message});$('#globalChatInput').value='';status.textContent=d.message||'Pesan terkirim.';await loadGlobalChat()}
+  catch(e){status.textContent=e.message}
+  finally{button.disabled=false}
+});
+$('#chatRefresh')?.addEventListener('click',loadGlobalChat);
+let chatPoll=null;
+function startChatPolling(){if(chatPoll)clearInterval(chatPoll);loadGlobalChat();chatPoll=setInterval(()=>{if(!document.hidden&&location.hash==='#global-chat')loadGlobalChat()},5000)}
+$('#chatNickname')?.addEventListener('change',()=>{try{localStorage.setItem('zyan_chat_name',$('#chatNickname').value.trim())}catch{}});
+try{const savedName=localStorage.getItem('zyan_chat_name');if(savedName&&$('#chatNickname'))$('#chatNickname').value=savedName}catch{}
+startChatPolling();
+
+// Banner is referenced by a public URL stored in Supabase, not bundled as a JPG file.
+function applyBannerUrl(url){const hero=$('#heroBanner');if(!hero)return;hero.style.backgroundImage=url?`linear-gradient(110deg,#080d18a8,#0b152655 55%,#080d1840),url("${url.replace(/["\\\\]/g,'')}")`:''}
+async function loadBannerUrl(){try{const r=await fetch('/api/site-settings/banner',{cache:'no-store'});const d=await r.json();if(r.ok&&d.status&&d.url)applyBannerUrl(d.url)}catch{}}
+async function loadOwnerBanner(){try{const r=await fetch('/api/site-settings/banner',{cache:'no-store'});const d=await r.json();if(r.ok&&d.url){$('#bannerUrlInput').value=d.url;$('#bannerPreview').style.backgroundImage=`url("${d.url}")`}}catch{}}
+$('#bannerUrlInput')?.addEventListener('input',()=>{const value=$('#bannerUrlInput').value.trim();if(/^https:\/\//i.test(value))$('#bannerPreview').style.backgroundImage=`url("${value}")`});
+$('#saveBanner')?.addEventListener('click',async()=>{const url=$('#bannerUrlInput').value.trim(),status=$('#bannerStatus'),button=$('#saveBanner');if(!/^https:\/\//i.test(url)){status.className='api-status error';status.textContent='Gunakan URL gambar yang diawali https://';return}button.disabled=true;status.className='api-status';status.textContent='Menyimpan URL banner...';try{const d=await post('/api/owner/settings/banner',{url});status.classList.add('success');status.textContent=d.message||'URL banner disimpan.';applyBannerUrl(url)}catch(e){status.classList.add('error');status.textContent=e.message}finally{button.disabled=false}});
+$('#resetBanner')?.addEventListener('click',async()=>{const status=$('#bannerStatus');try{const d=await post('/api/owner/settings/banner',{url:''});$('#bannerUrlInput').value='';$('#bannerPreview').style.backgroundImage='';applyBannerUrl('');status.className='api-status success';status.textContent=d.message||'Banner default digunakan.'}catch(e){status.className='api-status error';status.textContent=e.message}});
+const priorOpenOwner=window.openOwner;
+// Refresh banner field whenever Owner Panel is opened.
+$('#ownerEntryBtn')?.addEventListener('click',()=>setTimeout(loadOwnerBanner,300));
+$('#ownerLoginBtn')?.addEventListener('click',()=>setTimeout(loadOwnerBanner,500));
+loadBannerUrl();

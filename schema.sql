@@ -196,3 +196,31 @@ create policy "users send own chat messages" on public.chat_messages for insert 
 -- Public dashboard: anonymous requests are submitted through the server API.
 alter table public.feature_requests alter column user_id drop not null;
 drop policy if exists "requests insert own" on public.feature_requests;
+
+
+-- Public guest Global Chat. API uses the server-only Supabase key.
+create table if not exists public.global_chat (
+  id bigint generated always as identity primary key,
+  display_name text,
+  message text,
+  created_at timestamptz default now()
+);
+-- Upgrade an existing global_chat table if it was created by an earlier version.
+alter table public.global_chat add column if not exists display_name text;
+alter table public.global_chat add column if not exists message text;
+alter table public.global_chat add column if not exists created_at timestamptz default now();
+update public.global_chat set display_name = 'Guest' where display_name is null;
+update public.global_chat set message = '' where message is null;
+update public.global_chat set created_at = now() where created_at is null;
+alter table public.global_chat alter column display_name set default 'Guest';
+alter table public.global_chat alter column display_name set not null;
+alter table public.global_chat alter column message set not null;
+alter table public.global_chat alter column created_at set default now();
+-- Older chat schema may have required an authenticated user_id; guest chat does not.
+do $$ begin
+  if exists (select 1 from information_schema.columns where table_schema='public' and table_name='global_chat' and column_name='user_id') then
+    alter table public.global_chat alter column user_id drop not null;
+  end if;
+end $$;
+alter table public.global_chat enable row level security;
+create index if not exists global_chat_created_at_idx on public.global_chat (created_at desc);
